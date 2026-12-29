@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BoundaryLab: Area vs. Perimeter</title>
+<style>
+:root{--ink:#1b2430;--soft:#4d5a69;--paper:#f7f8f5;--line:#7b8794;--a:#0b5cad;--b:#a3420a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.5 system-ui,sans-serif}
+main,header{max-width:46rem;margin:0 auto;padding:1rem}
+header{padding-bottom:0}
+h1{font-size:1.25rem;margin:0}
+h2{font-size:1.4rem;line-height:1.25;margin:.25rem 0 .75rem}
+h2:focus{outline:none}
+.step,.hint{color:var(--soft);margin:0}
+.claim{border-left:.3rem solid var(--ink);padding:.25rem 0 .25rem .9rem;font-size:1.2rem;margin:1rem 0}
+fieldset{border:0;padding:0;margin:1rem 0}
+legend{font-weight:650;padding:0;margin-bottom:.35rem}
+.opt{display:flex;gap:.6rem;align-items:flex-start;padding:.6rem .75rem;border:1px solid var(--line);border-radius:.4rem;background:#fff;margin:.4rem 0;cursor:pointer}
+.opt input{margin-top:.35rem}
+.opt:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+input[type=text]{width:100%;font:inherit;padding:.55rem;border:1px solid var(--line);border-radius:.4rem}
+button{font:inherit;font-weight:600;padding:.6rem 1.1rem;border-radius:.4rem;border:1px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer;margin:.25rem .4rem .25rem 0}
+button.main{background:var(--ink);color:#fff}
+:focus-visible{outline:3px solid #d08700;outline-offset:2px}
+.shapes{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1.25rem}
+.shapes h3{margin:0;font-size:1.05rem}
+svg{width:100%;height:auto;display:block;touch-action:none;background:#fff;cursor:crosshair}
+.dims{display:flex;gap:1rem;margin:.5rem 0}
+.dims input{width:4.5rem;font:inherit;padding:.35rem;border:1px solid var(--line);border-radius:.4rem}
+.read{font-variant-numeric:tabular-nums;margin:0}
+#say{min-height:3.2rem;margin:1rem 0;padding:.75rem .9rem;background:#e9ece4;border-radius:.4rem}
+#say:empty{visibility:hidden}
+dl{display:grid;grid-template-columns:minmax(8rem,12rem) 1fr;gap:.5rem 1rem;border-top:2px solid var(--ink);padding-top:1rem}
+dt{font-weight:650}dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:30rem){dl{grid-template-columns:1fr;gap:.1rem}dd{margin-bottom:.6rem}}
+@media print{body{background:#fff}button,.noprint{display:none}}
+</style>
+</head>
+<body>
+<header><h1>BoundaryLab</h1><p class="hint">Prototype, one module: Area vs. Perimeter. Nothing you enter is stored or sent.</p></header>
+<main id="app"></main>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script id="engine">
+// Pure rules: no DOM, no randomness, no network.
+const Engine = {
+  perimeter: r => 2 * (r.w + r.h),
+  area: r => r.w * r.h,
+  // What one pair says about "bigger perimeter means bigger area".
+  judge(a, b) {
+    const P = Engine.perimeter, S = Engine.area;
+    const squares = a.w === a.h && b.w === b.h;
+    if (P(a) === P(b)) return { kind: S(a) === S(b) ? "same" : "near-miss", squares };
+    const [big, small] = P(a) > P(b) ? [a, b] : [b, a];
+    return { kind: S(big) > S(small) ? "holds" : "breaks", squares, big, small };
+  },
+  // Pattern across every pair the learner tested.
+  pattern(tries, shown) {
+    if (shown) return "Needed to be shown a counterexample";
+    const before = tries.filter(t => t.kind !== "breaks" && !t.asked);
+    if (!before.length) return "Went straight to a counterexample";
+    if (before.every(t => t.squares)) return "Tested only squares at first, where the rule happens to hold";
+    if (before.some(t => t.kind === "near-miss")) return "Noticed that equal perimeters can have different areas, then found a counterexample";
+    return "Tested pairs where the rule holds before finding where it breaks";
+  },
+  rule(picked) {
+    const right = ["squares", "side", "shape"], wrong = ["always", "opposite"];
+    if (!picked.length || picked.some(p => wrong.includes(p))) return "Unconditional or flawed";
+    return right.every(r => picked.includes(r)) ? "Accurate conditional rule" : "Partial boundary awareness";
+  }
+};
+</script>
+<script>
+const CLAIM = "If one rectangle has a bigger perimeter than another, it always has a bigger area.";
+const TILES = [["always","A bigger perimeter always means a bigger area."],["squares","Among squares, a bigger perimeter means a bigger area."],["side","If one side length stays the same, a bigger perimeter means a bigger area."],["opposite","A bigger perimeter always means a smaller area."],["shape","If the proportions can change, perimeter alone does not tell you the area."]];
+const Q = [
+  { id:"near", text:"Garden P is 2 m by 9 m. Garden Q is 5 m by 5 m. Which statement is true?", right:"q", opts:[["p","P has the bigger perimeter and the bigger area."],["q","P has the bigger perimeter, but Q has the bigger area."],["r","Q has the bigger perimeter and the bigger area."]] },
+  { id:"far", text:"You have 24 m of fence and use all of it for one rectangular pen. What can you say about the area inside?", right:"b", opts:[["a","It is the same whatever rectangle you make."],["b","It depends on the rectangle you make."],["c","It is biggest for the longest, thinnest rectangle."]] }
+];
+const app = document.getElementById("app");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const size = r => `${r.w}×${r.h}`;
+const facts = r => `perimeter ${Engine.perimeter(r)}, area ${Engine.area(r)}`;
+let s;
+function fresh() { s = { belief:"", reason:"", A:{w:2,h:2}, B:{w:4,h:4}, tries:[], held:false, shown:false, counter:null, picked:[], ans:{} }; }
+function screen(n, title, html) {
+  app.innerHTML = `<p class="step noprint">${n === 2 ? "Steps 2 and 3" : "Step " + n} of 5</p><h2 tabindex="-1">${title}</h2>${html}`;
+  app.querySelector("h2").focus(); scrollTo(0, 0);
+}
+const radios = (name, opts, type = "radio") => opts.map(([v, t]) => `<label class="opt"><input type="${type}" name="${name}" value="${v}"><span>${t}</span></label>`).join("");
+const chosen = name => [...app.querySelectorAll(`[name=${name}]:checked`)].map(i => i.value);
+
+function commit() {
+  screen(1, "Do you believe this rule?", `<p class="claim">${CLAIM}</p><form>
+  <fieldset><legend>Your judgment</legend>${radios("belief", [["Always true","Always true"],["Sometimes true","Sometimes true"],["Never true","Never true"]])}</fieldset>
+  <label for="why"><b>Why? One short sentence (optional)</b></label><input id="why" type="text" maxlength="160" autocomplete="off">
+  <p id="say" role="status"></p><button class="main">Test the rule</button></form>`);
+  app.querySelector("form").onsubmit = e => {
+    e.preventDefault(); [s.belief] = chosen("belief");
+    if (!s.belief) return say("Pick one of the three first.");
+    s.reason = app.querySelector("#why").value.trim(); sandbox();
+  };
+}
+function say(t) { app.querySelector("#say").textContent = t; }
+function task() {
+  if (s.belief === "Always true") return "Stress-test the rule. Build the most extreme pair you can and see if it still holds.";
+  if (s.belief === "Never true" && !s.held) return "First build a pair where the bigger perimeter does have the bigger area.";
+  return "Prove it. Build a pair where the bigger perimeter has a smaller or equal area.";
+}
+function grid(k) {
+  let lines = "";
+  for (let i = 0; i <= 10; i++) lines += `<path d="M${i*10} 0V100M0 ${i*10}H100" stroke="#c9cfd6" stroke-width=".4"/>`;
+  return `<section><h3 style="color:var(--${k.toLowerCase()})">Shape ${k}</h3>
+  <svg viewBox="-1 -1 102 102" data-k="${k}" aria-hidden="true">${lines}<rect x="0" y="0" fill="var(--${k.toLowerCase()})" fill-opacity=".25" stroke="var(--${k.toLowerCase()})" stroke-width="1.5" ${k === "B" ? 'stroke-dasharray="4 2"' : ""}/></svg>
+  <div class="dims">${[["w","Width"],["h","Height"]].map(([d, t]) => `<label>${t} <input type="number" min="1" max="10" step="1" data-k="${k}" data-d="${d}" aria-label="Shape ${k} ${t.toLowerCase()}"></label>`).join("")}</div>
+  <p class="read" id="read${k}" aria-live="polite"></p></section>`;
+}
+function draw(k, skip) {
+  const r = s[k], box = app.querySelector(`svg[data-k=${k}] rect`);
+  box.setAttribute("width", r.w * 10); box.setAttribute("height", r.h * 10);
+  app.querySelectorAll(`input[data-k=${k}]`).forEach(i => { if (i !== skip) i.value = r[i.dataset.d]; });
+  app.querySelector("#read" + k).textContent = `Perimeter ${Engine.perimeter(r)}, area ${Engine.area(r)}`;
+}
+function sandbox() {
+  screen(2, "Try to break it", `<p class="claim">${CLAIM}</p><p id="task"><b>${task()}</b></p>
+  <p class="hint">Drag on a grid, or type a width and height from 1 to 10.</p><div class="shapes">${grid("A")}${grid("B")}</div>
+  <p id="say" role="status"></p><button class="main" id="test">Test this pair</button><button id="show" hidden>Show me a pair</button><button class="main" id="next" hidden>Repair the rule</button>`);
+  draw("A"); draw("B");
+  app.querySelectorAll("svg").forEach(svg => {
+    const move = e => {
+      const b = svg.getBoundingClientRect(), at = (p, o, l) => Math.min(10, Math.max(1, Math.round(((p - o) / l * 102 - 1) / 10)));
+      s[svg.dataset.k] = { w: at(e.clientX, b.left, b.width), h: at(e.clientY, b.top, b.height) }; draw(svg.dataset.k); say("");
+    };
+    svg.onpointerdown = e => { svg.setPointerCapture(e.pointerId); move(e); };
+    svg.onpointermove = e => { if (svg.hasPointerCapture(e.pointerId)) move(e); };
+  });
+  app.querySelectorAll(".dims input").forEach(i => {
+    i.oninput = () => { const v = Number(i.value); if (Number.isInteger(v) && v >= 1 && v <= 10) { s[i.dataset.k][i.dataset.d] = v; draw(i.dataset.k, i); say(""); } };
+    i.onchange = () => draw(i.dataset.k);
+  });
+  app.querySelector("#test").onclick = test;
+  app.querySelector("#show").onclick = () => { s.shown = true; s.A = { w:1, h:8 }; s.B = { w:3, h:3 }; draw("A"); draw("B"); found(Engine.judge(s.A, s.B)); };
+  app.querySelector("#next").onclick = repair;
+}
+function found(j) {
+  s.counter = { big: { ...j.big }, small: { ...j.small } };
+  say(`The rule breaks here. ${size(j.big)} has ${facts(j.big)}. ${size(j.small)} has ${facts(j.small)}.`);
+  app.querySelector("#test").hidden = app.querySelector("#show").hidden = true;
+  app.querySelectorAll(".dims input").forEach(i => i.disabled = true);
+  app.querySelectorAll("svg").forEach(v => v.onpointerdown = null);
+  const next = app.querySelector("#next"); next.hidden = false; next.focus();
+}
+function test() {
+  const j = Engine.judge(s.A, s.B);
+  s.tries.push({ A: { ...s.A }, B: { ...s.B }, kind: j.kind, squares: j.squares });
+  if (j.kind === "breaks" && (s.belief !== "Never true" || s.held)) return found(j);
+  if (j.kind === "breaks") return say("Here the bigger perimeter does not have the bigger area. Now find a pair where it does.");
+  if (j.kind === "holds" && s.belief === "Never true" && !s.held) {
+    s.held = true; s.tries.at(-1).asked = true; app.querySelector("#task b").textContent = task();
+    return say("So it is true for this pair. “Never” does not fit. Now find a pair where it fails.");
+  }
+  const misses = s.tries.filter(t => t.kind !== "breaks").length;
+  let t = j.kind === "holds" ? "The rule holds for this pair." : j.kind === "near-miss" ? "Same perimeter, different areas. You are close: now make one perimeter bigger." : "These have the same perimeter and the same area. Change one of them.";
+  if (misses >= 2 && j.kind === "holds") t += j.squares ? " You have two squares. What happens if you stretch one as thin as the grid allows?" : " What happens if one shape is long and thin and the other is close to a square?";
+  if (misses >= 4) app.querySelector("#show").hidden = false;
+  say(t);
+}
+function repair() {
+  const { big, small } = s.counter;
+  screen(4, "Repair the rule", `<p>You saw that ${size(big)} (${facts(big)}) and ${size(small)} (${facts(small)}) break this rule:</p><p class="claim">${CLAIM}</p>
+  <form><fieldset><legend>Pick every statement that is true</legend>${radios("tile", TILES, "checkbox")}</fieldset><p id="say" role="status"></p><button class="main">Use this rule</button></form>`);
+  app.querySelector("form").onsubmit = e => { e.preventDefault(); s.picked = chosen("tile"); if (!s.picked.length) return say("Pick at least one statement."); transfer(); };
+}
+function transfer() {
+  screen(5, "Does your rule travel?", `<form>${Q.map(q => `<fieldset><legend>${q.text}</legend>${radios(q.id, q.opts)}</fieldset>`).join("")}<p id="say" role="status"></p><button class="main">See my card</button></form>`);
+  app.querySelector("form").onsubmit = e => {
+    e.preventDefault(); Q.forEach(q => s.ans[q.id] = chosen(q.id)[0]);
+    if (Q.some(q => !s.ans[q.id])) return say("Answer both questions first."); card();
+  };
+}
+function card() {
+  const mark = q => s.ans[q.id] === q.right ? "correct" : "not yet";
+  const level = Engine.rule(s.picked);
+  const rows = [["Rule tested", CLAIM],["First belief", s.belief],["Reason given", s.reason || "None given"],["Pairs tested", s.tries.map(t => `${size(t.A)} and ${size(t.B)}`).join("; ") || "None"],["What happened", Engine.pattern(s.tries, s.shown)],
+    [s.shown ? "Counterexample shown" : "Counterexample built", `${size(s.counter.big)} (${facts(s.counter.big)}) and ${size(s.counter.small)} (${facts(s.counter.small)})`],
+    ["Repaired rule", s.picked.map(p => TILES.find(t => t[0] === p)[1]).join(" ")],["Rule precision", level],["Transfer questions", `Near: ${mark(Q[0])}. Far: ${mark(Q[1])}.`],
+    ["Talk about next", level === "Accurate conditional rule" && Q.every(q => mark(q) === "correct") ? "Of all rectangles with a perimeter of 24, which has the biggest area, and why?" : "Build three rectangles with a perimeter of 20 and compare their areas."]];
+  screen(5, "Diagnostic Card", `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl><p class="hint">Describes one short session. It is not a grade.</p>
+  <button class="main" id="print">Print</button><button id="copy">Copy text</button><button id="json">Download JSON</button><button id="again">Start again</button><p id="say" role="status" class="noprint"></p>`);
+  const text = rows.map(r => r.join(": ")).join("\n");
+  app.querySelector("#print").onclick = () => print();
+  app.querySelector("#copy").onclick = async () => { try { await navigator.clipboard.writeText(text); say("Copied."); } catch { say("Copying is blocked here. Use Print or Download instead."); } };
+  app.querySelector("#json").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(Object.fromEntries(rows), null, 2)], { type:"application/json" })); a.download = "boundarylab-card.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  app.querySelector("#again").onclick = start;
+}
+function start() { fresh(); commit(); }
+start();
+</script>
+</body>
+</html>
